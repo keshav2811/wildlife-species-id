@@ -9,7 +9,7 @@ from typing import Optional
 
 import torch
 import torch.nn as nn
-from torch.cuda.amp import GradScaler, autocast
+from torch.amp import GradScaler, autocast
 from torch.optim import Adam, AdamW, SGD
 from torch.optim.lr_scheduler import (
     CosineAnnealingLR,
@@ -83,7 +83,7 @@ class Trainer:
         self.scheduler = self._build_scheduler(tr_cfg)
 
         # AMP scaler
-        self.scaler = GradScaler(enabled=self.use_amp)
+        self.scaler = GradScaler("cuda", enabled=self.use_amp)
 
         # Early stopping
         self.early_stopping = EarlyStopping(
@@ -95,7 +95,7 @@ class Trainer:
         self.writer = SummaryWriter(log_dir=tb_dir)
 
         self.history: list[dict] = []
-        self.best_val_acc = 0.0
+        self.best_val_acc = -1.0  # so the first epoch is always checkpointed
         self.best_ckpt_path: Optional[Path] = None
 
     # ------------------------------------------------------------------
@@ -158,7 +158,7 @@ class Trainer:
 
             self.optimizer.zero_grad(set_to_none=True)
 
-            with autocast(enabled=self.use_amp):
+            with autocast(self.device.type, enabled=self.use_amp):
                 logits = self.model(images)
                 loss = self.criterion(logits, labels)
 
@@ -189,7 +189,7 @@ class Trainer:
 
         for images, labels in tqdm(self.val_loader, desc=f"Epoch {epoch+1} [val]", leave=False):
             images, labels = images.to(self.device), labels.to(self.device)
-            with autocast(enabled=self.use_amp):
+            with autocast(self.device.type, enabled=self.use_amp):
                 logits = self.model(images)
                 loss = self.criterion(logits, labels)
 
