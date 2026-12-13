@@ -109,12 +109,17 @@ pytest -v
 
 ## 📊 Results
 
-Fill these in after retraining with the leak-free pipeline (`results/classification_report.txt`):
+Measured on Kaggle (Tesla T4) with the leak-free pipeline: `python train.py --epochs 15`, on the 6-species [Bird Species dataset](https://www.kaggle.com/datasets/rahmasleam/bird-speciees-dataset) (811 images).
 
-| Metric | Value |
+| Metric (held-out test set) | Value |
 |---|---|
-| Test accuracy | – |
-| Macro F1 | – |
+| Test accuracy | **100%** (128 / 128 images) |
+| Macro F1 | **1.000** (every class 1.000 precision and recall) |
+| Best validation accuracy | 99.15% (118 images) |
+| Epochs | 11 (early stopping, patience 10, max 15) |
+| Split | 565 train / 118 val / 128 test, stratified by species |
+
+**Leakage check:** an MD5 hash of every split file found **0 identical images across train, val and test**, so the score is not caused by copied images. The six species look very different from one another and the backbone is an ImageNet-pretrained ResNet-50, which is why the task is this easy. Harder data (camera-trap frames, similar-looking species) would score lower.
 
 ## 🔮 Future enhancements
 
