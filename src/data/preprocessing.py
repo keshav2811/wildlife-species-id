@@ -49,7 +49,7 @@ def split_dataset(
     train_ratio: float = 0.7,
     val_ratio: float = 0.15,
     seed: int = 42,
-    filter_empty: bool = True,
+    filter_empty: bool = False,
 ) -> dict:
     """
     Split raw per-class image folders into train/val/test subsets.
@@ -60,7 +60,10 @@ def split_dataset(
         train_ratio:  Fraction of data for training.
         val_ratio:    Fraction of data for validation.
         seed:         Random seed for reproducibility.
-        filter_empty: Whether to skip likely-empty frames.
+        filter_empty: Whether to skip likely-empty camera-trap frames. Off by
+                      default: on curated photos it can drop legitimate
+                      low-contrast images (a penguin on snow, a flamingo on
+                      still water) and, in the worst case, a whole class.
 
     Returns:
         Dictionary with per-split, per-class image counts.
@@ -86,7 +89,11 @@ def split_dataset(
         ]
 
         if filter_empty:
-            images = [p for p in images if remove_empty_frames(p)]
+            kept = [p for p in images if remove_empty_frames(p)]
+            if len(kept) < len(images):
+                print(f"[INFO] {species}: dropped {len(images) - len(kept)} "
+                      f"likely-empty frames out of {len(images)}")
+            images = kept
 
         if not images:
             print(f"[WARNING] No valid images found for species: {species}")
@@ -138,5 +145,6 @@ if __name__ == "__main__":
         train_ratio=cfg["training"]["split_ratios"]["train"],
         val_ratio=cfg["training"]["split_ratios"]["val"],
         seed=cfg["project"]["seed"],
+        filter_empty=cfg["data"].get("filter_empty_frames", False),
     )
     print_split_summary(stats)

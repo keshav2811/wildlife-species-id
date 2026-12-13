@@ -151,27 +151,50 @@ def build_dataloaders(
     Returns:
         (train_loader, val_loader, test_loader)
     """
-    splits_dir = splits_dir or cfg["data"]["splits_dir"]
+    splits_dir = Path(splits_dir or cfg["data"]["splits_dir"])
     classes = cfg["data"].get("species_classes")
     bs = cfg["training"]["batch_size"]
     nw = cfg["data"]["num_workers"]
     pin = cfg["data"]["pin_memory"]
 
+    # Each split MUST come from its own folder. The previous version built
+    # train, val AND test from data/raw, so the model was validated and tested
+    # on the very images it trained on (data leakage). That is why a checkpoint
+    # reached 100% validation accuracy after a single epoch.
+    if not (splits_dir / "train").exists():
+        from src.data.preprocessing import split_dataset
+
+        print(f"[INFO] {splits_dir} not found. Creating train/val/test splits...")
+        split_dataset(
+            raw_dir=cfg["data"]["raw_dir"],
+            splits_dir=str(splits_dir),
+            train_ratio=cfg["training"]["split_ratios"]["train"],
+            val_ratio=cfg["training"]["split_ratios"]["val"],
+            seed=cfg["project"]["seed"],
+            filter_empty=cfg["data"].get("filter_empty_frames", False),
+        )
+
     train_ds = WildlifeDataset(
-        root="data/raw",
+        root=str(splits_dir / "train"),
         transform=build_transforms(cfg, "train"),
         classes=classes,
     )
     val_ds = WildlifeDataset(
-        root="data/raw",
+        root=str(splits_dir / "val"),
         transform=build_transforms(cfg, "val"),
         classes=classes,
     )
     test_ds = WildlifeDataset(
-        root="data/raw",
+        root=str(splits_dir / "test"),
         transform=build_transforms(cfg, "val"),
         classes=classes,
     )
+
+    # Sanity check: no image file may appear in more than one split.
+    names = [{(p.parent.name, p.name) for p, _ in ds.samples} for ds in (train_ds, val_ds, test_ds)]
+    overlap = (names[0] & names[1]) | (names[0] & names[2]) | (names[1] & names[2])
+    if overlap:
+        print(f"[WARNING] {len(overlap)} images appear in more than one split.")
 
     # Weighted sampler to handle class imbalance in training
     class_weights = train_ds.get_class_weights()
