@@ -1,5 +1,7 @@
 # 🐾 Wildlife Species Identification Using Deep Learning
 
+[![CI](https://github.com/keshav2811/wildlife-species-id/actions/workflows/ci.yml/badge.svg)](https://github.com/keshav2811/wildlife-species-id/actions/workflows/ci.yml)
+
 A PyTorch image classifier that identifies bird and wildlife species from photos. It fine-tunes a pretrained **ResNet50** (EfficientNet-B3, ViT-B/16 and a small custom CNN are also supported), with **Albumentations** augmentation, a reusable training pipeline, test-set evaluation with a confusion matrix, a command-line predictor and a **Streamlit** app.
 
 ## 📌 Species
@@ -22,6 +24,7 @@ Other fixes in the same update:
 - `app.py` and `predict.py` load `checkpoints/best.pt` and read class names from the checkpoint, so they always match the model.
 - The camera-trap "empty frame" filter is now **off by default** and reports what it drops. On curated photos it can remove legitimate low-contrast images (a penguin on snow) or even a whole class.
 - `evaluate.py` no longer crashes when a class is missing from a small test set.
+- The trainer always saves a checkpoint after the first epoch (before, a run whose validation accuracy stayed at 0% saved nothing and `train.py` crashed), and uses the current `torch.amp` API.
 - `requirements.txt` is now correctly named and lists the real dependencies. Duplicate README, `__pycache__` files and model checkpoints are no longer committed (`.gitignore`).
 
 ## 🧠 Model
@@ -52,7 +55,8 @@ wildlife-species-id/
 │   └── utils/
 │       ├── evaluate.py     # report, confusion matrix, Grad-CAM
 │       └── inference.py    # prediction helpers
-├── tests/test_model.py     # pytest unit tests
+├── tests/                  # unit + end-to-end tests
+├── .github/workflows/ci.yml
 └── requirements.txt
 ```
 
@@ -98,8 +102,10 @@ streamlit run app.py
 **5. Run the tests**
 
 ```bash
-pytest tests -v
+pytest -v
 ```
+
+`tests/test_model.py` checks every architecture. `tests/test_pipeline.py` runs the **whole pipeline end to end** on a small synthetic dataset (split → train → evaluate → predict) and includes a regression test that train, validation and test never share an image. GitHub Actions runs all of it on every push.
 
 ## 📊 Results
 
