@@ -9,6 +9,9 @@ data:
   image_size: [224, 224]
   num_workers: 4
   pin_memory: true
+  # Camera-trap heuristic that skips near-uniform frames. Keep false for
+  # curated photo datasets; it can silently remove low-contrast images.
+  filter_empty_frames: false
 
   species_classes:
     - AMERICAN GOLDFINCH
