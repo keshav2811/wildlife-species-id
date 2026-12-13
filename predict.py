@@ -1,48 +1,45 @@
-import torch
-import cv2
+"""
+Predict the species in one image or every image in a folder.
+
+Usage:
+    python predict.py path/to/image.jpg
+    python predict.py path/to/folder --top_k 3 --checkpoint checkpoints/best.pt
+"""
+
+import argparse
 from pathlib import Path
-import albumentations as A
-from albumentations.pytorch import ToTensorV2
-from src.models.cnn import WildlifeClassifier
 
-# Load model
-checkpoint = torch.load("checkpoints/epoch_001_acc1.0000.pt", map_location="cpu")
+import torch
 
-model = WildlifeClassifier(architecture="resnet50", num_classes=6)
-model.load_state_dict(checkpoint["model_state_dict"])
+from src.utils.inference import (
+    build_inference_transform,
+    load_checkpoint,
+    predict_folder,
+    predict_image,
+)
 
-model.eval()
 
-# Class names
-classes = [
-    "AMERICAN GOLDFINCH",
-    "BARN OWL",
-    "CARMINE BEE-EATER",
-    "DOWNY WOODPECKER",
-    "EMPEROR PENGUIN",
-    "FLAMINGO",
-]
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Wildlife species prediction")
+    parser.add_argument("input", help="Image file or folder of images")
+    parser.add_argument("--checkpoint", default="checkpoints/best.pt")
+    parser.add_argument("--top_k", type=int, default=3)
+    args = parser.parse_args()
 
-# Transform
-transform = A.Compose([
-    A.Resize(224, 224),
-    A.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)),
-    ToTensorV2(),
-])
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model, cfg = load_checkpoint(args.checkpoint, device)
+    # Class names come from the checkpoint, so they always match the model.
+    class_names = sorted(cfg["data"]["species_classes"])
+    transform = build_inference_transform(cfg["data"]["image_size"])
 
-# Load image
-img_path = "test.jpg"  # put your image here
-image = cv2.imread(r"C:\Users\kesha\OneDrive\Documents\project\wildlife_species_id\data\raw\AMERICAN GOLDFINCH\001.jpg")
-if image is None:
-    raise ValueError("Image not found. Check path!")
-image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+    path = Path(args.input)
+    if path.is_dir():
+        predict_folder(model, str(path), transform, class_names, device, args.top_k)
+    else:
+        result = predict_image(model, str(path), transform, class_names, device, args.top_k)
+        print(path.name)
+        for p in result["predictions"]:
+            print(f"  #{p['rank']} {p['species']}: {p['confidence']:.2%}")
 
-aug = transform(image=image)
-tensor = aug["image"].unsqueeze(0)
-
-# Predict
-with torch.no_grad():
-    outputs = model(tensor)
-    _, pred = torch.max(outputs, 1)
-
-print("Prediction:", classes[pred.item()])
+if __name__ == "__main__":
+    main()

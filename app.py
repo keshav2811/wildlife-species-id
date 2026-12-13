@@ -1,46 +1,52 @@
-import streamlit as st
-import torch
 import cv2
 import numpy as np
-from src.models.cnn import WildlifeClassifier
+import streamlit as st
+import torch
 
-# Load model
-model = WildlifeClassifier(architecture="resnet50", num_classes=6)
-checkpoint = torch.load("checkpoints/epoch_001_acc0.9988.pt", map_location="cpu")
-model.load_state_dict(checkpoint["model_state_dict"])
-model.eval()
+from src.utils.inference import build_inference_transform, load_checkpoint
 
-# Class names
-classes = [
-    "AMERICAN GOLDFINCH",
-    "BARN OWL",
-    "CARMINE BEE-EATER",
-    "DOWNY WOODPECKER",
-    "EMPEROR PENGUIN",
-    "FLAMINGO"
-]
+CHECKPOINT = "checkpoints/best.pt"  # written by train.py
 
+st.set_page_config(page_title="Wildlife Species Classifier", page_icon="🦜")
 st.title("🦜 Wildlife Species Classifier")
 
-uploaded_file = st.file_uploader("Upload an image", type=["jpg", "png", "jpeg"])
+
+@st.cache_resource
+def load():
+    model, cfg = load_checkpoint(CHECKPOINT, torch.device("cpu"))
+    # Class names and image size come from the checkpoint, so they always
+    # match the trained model (they were hard-coded before).
+    classes = sorted(cfg["data"]["species_classes"])
+    transform = build_inference_transform(cfg["data"]["image_size"])
+    return model, classes, transform
+
+
+try:
+    model, classes, transform = load()
+except FileNotFoundError:
+    st.error(f"No model found at `{CHECKPOINT}`. Run `python train.py` first.")
+    st.stop()
+
+st.caption("Recognises: " + ", ".join(c.title() for c in classes))
+
+uploaded_file = st.file_uploader("Upload an image", type=["jpg", "jpeg", "png"])
 
 if uploaded_file is not None:
-    file_bytes = np.asarray(bytearray(uploaded_file.read()), dtype=np.uint8)
-    image = cv2.imdecode(file_bytes, 1)
-    image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+    file_bytes = np.frombuffer(uploaded_file.read(), dtype=np.uint8)
+    image = cv2.cvtColor(cv2.imdecode(file_bytes, cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+    st.image(image, caption="Uploaded image", use_container_width=True)
 
-    st.image(image, caption="Uploaded Image", use_column_width=True)
-
-    # Preprocess
-    image = cv2.resize(image, (224, 224))
-    image = image / 255.0
-    image = (image - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]
-    image = np.transpose(image, (2, 0, 1))
-    image = torch.tensor(image, dtype=torch.float32).unsqueeze(0)
-
-    # Prediction
+    # Same preprocessing as evaluation (resize + ImageNet normalisation).
+    tensor = transform(image=image)["image"].unsqueeze(0)
     with torch.no_grad():
-        outputs = model(image)
-        pred = torch.argmax(outputs, 1).item()
+        probs = torch.softmax(model(tensor), dim=1)[0]
 
-    st.success(f"Prediction: {classes[pred]}")
+    top = probs.topk(min(3, len(classes)))
+    best_p, best_i = top.values[0].item(), top.indices[0].item()
+    if best_p < 0.5:
+        st.warning(f"Not sure. Best guess: {classes[best_i].title()} ({best_p:.0%}). "
+                   "The image may show a species the model wasn't trained on.")
+    else:
+        st.success(f"Prediction: {classes[best_i].title()} ({best_p:.0%})")
+    for p, i in zip(top.values.tolist(), top.indices.tolist()):
+        st.progress(p, text=f"{classes[i].title()}: {p:.1%}")

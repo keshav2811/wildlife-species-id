@@ -1,160 +1,126 @@
 # 🐾 Wildlife Species Identification Using Deep Learning
 
-An AI-powered wildlife species identification system using Deep Learning and Computer Vision to classify animal species from images. The project uses a ResNet50-based Convolutional Neural Network (CNN) implemented with PyTorch to identify wildlife species automatically.
+A PyTorch image classifier that identifies bird and wildlife species from photos. It fine-tunes a pretrained **ResNet50** (EfficientNet-B3, ViT-B/16 and a small custom CNN are also supported), with **Albumentations** augmentation, a reusable training pipeline, test-set evaluation with a confusion matrix, a command-line predictor and a **Streamlit** app.
 
-## 📌 Project Overview
+## 📌 Species
 
-Wildlife monitoring and species identification are important for biodiversity conservation, ecological research, and environmental protection.
+The current configuration (`configs/config.yaml`) trains on 6 classes:
 
-Traditional wildlife identification often requires manual observation and expert knowledge. This project explores how Deep Learning can automate the identification process using animal images.
+American Goldfinch · Barn Owl · Carmine Bee-eater · Downy Woodpecker · Emperor Penguin · Flamingo
 
-The system uses a pretrained ResNet50 architecture with transfer learning to extract visual features and classify wildlife species.
+Add species by adding folders under `data/raw/` and listing them in `species_classes`.
 
-## 🎯 Objectives
+## ⚠️ Important fix: data leakage
 
-- Develop an automated wildlife species identification system.
-- Apply transfer learning using ResNet50.
-- Perform image preprocessing and augmentation.
-- Train a deep learning model to recognize different wildlife species.
-- Evaluate classification performance.
-- Explore AI applications in wildlife conservation and biodiversity monitoring.
+Earlier versions built the **train, validation and test loaders from the same `data/raw` folder**, so the model was validated and tested on the very images it trained on. That is why a checkpoint reported **100% validation accuracy after one epoch**: the number measured memorisation, not generalisation.
 
-## 🧠 Model Architecture
+The loaders now read from separate `data/splits/{train,val,test}` folders (created automatically on the first run), check that no image appears in more than one split, and the test set is used once, after training, on the best checkpoint. **Retrain to get real accuracy figures.**
 
-**ResNet50 – Residual Neural Network**
+Other fixes in the same update:
+- `train.py` entry point added (the repo had a `Trainer` class but no script that ran it).
+- `predict.py` takes an image or folder on the command line (it had a hard-coded Windows path).
+- `app.py` and `predict.py` load `checkpoints/best.pt` and read class names from the checkpoint, so they always match the model.
+- The camera-trap "empty frame" filter is now **off by default** and reports what it drops. On curated photos it can remove legitimate low-contrast images (a penguin on snow) or even a whole class.
+- `evaluate.py` no longer crashes when a class is missing from a small test set.
+- `requirements.txt` is now correctly named and lists the real dependencies. Duplicate README, `__pycache__` files and model checkpoints are no longer committed (`.gitignore`).
 
-The project uses ResNet50, a deep convolutional neural network that utilizes residual connections to improve feature learning and address vanishing gradient problems.
+## 🧠 Model
 
-Key components:
-
-- Pretrained ResNet50 architecture.
-- Transfer learning for feature extraction.
-- Image preprocessing and normalization.
-- Albumentations for image augmentation.
-- Fully connected classification layer.
-- PyTorch-based model training and inference.
-
-## ⚙️ Technologies Used
-
-| Technology | Purpose |
+| Part | Details |
 |---|---|
-| Python | Programming language |
-| PyTorch | Deep learning framework |
-| ResNet50 | Image classification |
-| Torchvision | Pretrained model and image transformations |
-| Albumentations | Image augmentation |
-| OpenCV | Image processing |
-| NumPy | Numerical operations |
-| Matplotlib | Visualization |
-| Streamlit | User interface |
+| Backbone | ResNet50 pretrained on ImageNet (configurable) |
+| Head | Dropout (0.3) → Linear(num_classes) |
+| Augmentation | random resized crop, flip, rotation, brightness/contrast, hue/saturation, noise, blur, fog, coarse dropout |
+| Training | AdamW, cosine LR with warm-up, mixed precision on GPU, gradient clipping, early stopping |
+| Class imbalance | weighted random sampler |
+| Evaluation | accuracy, per-class precision / recall / F1, confusion matrix |
 
-## 📂 Project Structure
+## 📂 Project structure
 
 ```text
 wildlife-species-id/
-│
-├── app.py
-├── models/
-│   └── trained_model.pth
-│
-├── requirements.txt
-├── README.md
-└── other project files
+├── app.py                  # Streamlit app
+├── predict.py              # CLI: python predict.py image_or_folder
+├── train.py                # train + evaluate on the held-out test set
+├── configs/config.yaml     # data, augmentation, model and training settings
+├── src/
+│   ├── data/
+│   │   ├── dataset.py      # Dataset, transforms, train/val/test loaders
+│   │   └── preprocessing.py# creates data/splits from data/raw
+│   ├── models/cnn.py       # ResNet50 / EfficientNet / ViT / custom CNN
+│   ├── training/trainer.py # training loop, checkpoints, early stopping
+│   └── utils/
+│       ├── evaluate.py     # report, confusion matrix, Grad-CAM
+│       └── inference.py    # prediction helpers
+├── tests/test_model.py     # pytest unit tests
+└── requirements.txt
 ```
 
-*Note: Update the structure to match the actual files in your repository.*
-
-## 🚀 Installation and Execution
-
-### 1. Clone the repository
+## 🚀 Getting started
 
 ```bash
 git clone https://github.com/keshav2811/wildlife-species-id.git
-```
-
-### 2. Navigate to the project
-
-```bash
 cd wildlife-species-id
-```
-
-### 3. Create a virtual environment
-
-```bash
 python -m venv venv
+# Windows: venv\Scripts\activate   |   Linux/macOS: source venv/bin/activate
+pip install -r requirements.txt
 ```
 
-Activate it:
+**1. Add data** as one folder per species:
 
-**Windows:**
-```bash
-venv\Scripts\activate
+```text
+data/raw/AMERICAN GOLDFINCH/001.jpg
+data/raw/BARN OWL/001.jpg
+...
 ```
 
-**Linux / macOS:**
-```bash
-source venv/bin/activate
-```
-
-### 4. Install dependencies
+**2. Train and evaluate**
 
 ```bash
-pip install torch torchvision
-pip install albumentations opencv-python numpy matplotlib streamlit
+python train.py              # or: python train.py --epochs 10
 ```
 
-### 5. Run the application
+This creates `data/splits/` (70 / 15 / 15), trains, prints the test-set report, saves `results/confusion_matrix.png` and copies the best model to `checkpoints/best.pt`.
+
+**3. Predict**
+
+```bash
+python predict.py path/to/bird.jpg
+python predict.py path/to/folder
+```
+
+**4. Run the app**
 
 ```bash
 streamlit run app.py
 ```
 
-Open the local URL displayed in the terminal.
+**5. Run the tests**
 
-## 🔍 Working Methodology
+```bash
+pytest tests -v
+```
 
-1. Input wildlife image.
-2. Image preprocessing and resizing.
-3. Image normalization.
-4. Feature extraction through ResNet50.
-5. Classification through the trained classification layer.
-6. Display the predicted wildlife species.
+## 📊 Results
 
-## 📊 Evaluation Metrics
+Fill these in after retraining with the leak-free pipeline (`results/classification_report.txt`):
 
-Model performance can be evaluated using:
+| Metric | Value |
+|---|---|
+| Test accuracy | – |
+| Macro F1 | – |
 
-- Accuracy
-- Precision
-- Recall
-- F1-score
-- Confusion Matrix
+## 🔮 Future enhancements
 
-Actual evaluation values should be added after running the final model.
-
-## 🔮 Future Enhancements
-
-- Expand the number of identifiable wildlife species.
-- Integrate real-time camera-based detection.
-- Explore YOLO-based animal detection.
-- Implement Grad-CAM for model interpretability.
-- Deploy the system as a cloud-based wildlife identification platform.
-- Integrate camera-trap monitoring for conservation applications.
+- More species, and a confidence threshold that returns "unknown" for species outside the training set.
+- Grad-CAM heatmaps in the Streamlit app.
+- Real camera-trap data (night/IR images, empty frames) and YOLO-based animal detection before classification.
 
 ## ⚠️ Disclaimer
 
-This project is developed for educational and research purposes. Predictions depend on image quality, training data coverage, and model performance.
+Developed for educational and research purposes. Predictions depend on image quality and on how well the training data covers each species.
 
 ## 👨‍💻 Author
 
-**Keshav Kumar**
-
-M.Tech – Artificial Intelligence & Machine Learning
-
+**Keshav Kumar**, M.Tech in Artificial Intelligence & Machine Learning
 GitHub: [@keshav2811](https://github.com/keshav2811)
-
-Repository: [Wildlife Species Identification](https://github.com/keshav2811/wildlife-species-id)
-
----
-
-⭐ If you find this project useful, consider starring the repository!
