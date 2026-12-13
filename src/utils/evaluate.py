@@ -54,10 +54,14 @@ def evaluate(
     all_labels = np.array(all_labels)
 
     acc = (all_preds == all_labels).mean()
+    # Pass every class explicitly so the report/matrix still work when a class
+    # is missing from a (small) test set or never predicted.
+    labels = list(range(len(class_names)))
     report = classification_report(
-        all_labels, all_preds, target_names=class_names, digits=4
+        all_labels, all_preds, labels=labels, target_names=class_names,
+        digits=4, zero_division=0,
     )
-    cm = confusion_matrix(all_labels, all_preds)
+    cm = confusion_matrix(all_labels, all_preds, labels=labels)
 
     print(f"\nTest Accuracy: {acc:.4f}\n")
     print(report)
